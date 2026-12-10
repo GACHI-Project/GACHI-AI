@@ -42,6 +42,13 @@ def candidate(text, value, day):
             "SOURCE_DATE_CONFLICT",
         ),
         ("신청 2025년 12월 17일(수) ~ 19일(금)", "19일", "2025-12-19", "deadline", None),
+        (
+            "신청 2025년 12월 17일(수) ~ 19일(목)",
+            "19일",
+            "2025-12-19",
+            "deadline",
+            "SOURCE_WEEKDAY_CONFLICT",
+        ),
         ("신청 9월 4일 ~ 9월 8일", "9월 4일", "2026-09-04", "deadline", "DEADLINE_RANGE_START"),
         ("운영 9월 4일 ~ 9월 8일", "9월 4일", "2026-09-04", "schedule", None),
         ("제출 9월 8일", "9월 8일", "2026-09-04", "deadline", "SOURCE_DATE_CONFLICT"),

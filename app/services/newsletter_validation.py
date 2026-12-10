@@ -118,6 +118,31 @@ def normalize_analysis_dates(
                     if item.type != allowed_type or not supported_date or not ordered:
                         setattr(item, field, None)
                         warnings.append({"itemIndex": index, "code": code})
+                    elif auxiliary is not None:
+                        for candidate in request.date_candidates:
+                            if (
+                                candidate.normalized_date != auxiliary.date()
+                                or source_span(request.original_text, candidate) is None
+                                or source_date_warning(request.original_text, candidate, "schedule")
+                                is not None
+                                or (
+                                    not documents_attached
+                                    and len(value) != 10
+                                    and not _source_supports_time(
+                                        request.original_text,
+                                        request.date_candidates,
+                                        candidate,
+                                        auxiliary,
+                                    )
+                                )
+                            ):
+                                continue
+                            weekday_warning = explicit_date_weekday_warning(
+                                request.original_text, candidate
+                            )
+                            warning_entry = {"itemIndex": index, "code": weekday_warning}
+                            if weekday_warning and warning_entry not in warnings:
+                                warnings.append(warning_entry)
         items.append(item)
 
     meta = dict(response.meta)

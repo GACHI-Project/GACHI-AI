@@ -50,8 +50,9 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
     if suffix and not in_value_weekday:
         return None
     parts = {key: int(value) for key, value in match.groupdict().items() if value}
+    has_explicit_year = "year" in parts
     span = source_span(text, candidate)
-    if span and "year" not in parts:
+    if span and not has_explicit_year:
         prefix = text[max(0, span[0] - 80) : span[0]]
         anchors = list(_FULL_DATE.finditer(prefix))
         if anchors and _RANGE_GAP.fullmatch(prefix[anchors[-1].end() :]):
@@ -69,7 +70,7 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
     if (
         weekday
         and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]
-        and "year" not in parts
+        and not has_explicit_year
     ):
         return "SOURCE_WEEKDAY_CONFLICT"
     if span and item_type == "deadline" and _RANGE_END.match(text[span[1] : span[1] + 70]):

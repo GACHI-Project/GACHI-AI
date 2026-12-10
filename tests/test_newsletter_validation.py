@@ -287,6 +287,68 @@ def test_deadline_period_start_is_preserved_without_creating_second_item():
     assert result.items[0].end_datetime is None
 
 
+@pytest.mark.parametrize(
+    "item_type,text,primary,auxiliary_field,auxiliary_date",
+    [
+        (
+            "schedule",
+            "운영 2026.11.5.(목) ~ 2026.11.6.(목)",
+            "2026-11-05",
+            "endDatetime",
+            "2026-11-06",
+        ),
+        (
+            "deadline",
+            "접수 시작 2026.11.6.(목), 마감 2026.11.7.(토)",
+            "2026-11-07",
+            "periodStartDatetime",
+            "2026-11-06",
+        ),
+    ],
+)
+def test_auxiliary_explicit_weekday_typo_is_warned_without_clearing_date(
+    item_type, text, primary, auxiliary_field, auxiliary_date
+):
+    primary_text = "2026.11.5" if item_type == "schedule" else "2026.11.7"
+    auxiliary_text = "2026.11.6"
+    candidates = []
+    for index, (value, normalized) in enumerate(
+        ((primary_text, primary), (auxiliary_text, auxiliary_date))
+    ):
+        start = text.index(value)
+        candidates.append(
+            {
+                "candidateId": f"dc_{index + 1}",
+                "originalText": value,
+                "normalizedDate": normalized,
+                "startOffset": start,
+                "endOffset": start + len(value),
+            }
+        )
+    req = NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates)
+    raw = _valid_response()
+    raw["items"][0].update(
+        type=item_type,
+        datetime=primary,
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": primary_text,
+            "normalizedDate": primary,
+        },
+        **{auxiliary_field: auxiliary_date},
+    )
+
+    result = normalize_analysis_dates(req, NewsletterAnalysisResponse.model_validate(raw))
+
+    assert result.items[0].date_status == "confirmed"
+    attribute = "end_datetime" if auxiliary_field == "endDatetime" else "period_start_datetime"
+    assert getattr(result.items[0], attribute) == auxiliary_date
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
+    ]
+
+
 def test_auxiliary_candidate_with_wrong_source_date_is_cleared():
     candidate = (
         request()
