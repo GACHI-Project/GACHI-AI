@@ -5,7 +5,11 @@ import pytest
 from test_openai_adapter import StubOpenAINewsletterAdapter, _valid_response
 
 from app.schemas import DateCandidate, NewsletterAnalysisRequest
-from app.services.newsletter_date_source import source_date_warning, source_span
+from app.services.newsletter_date_source import (
+    explicit_date_weekday_warning,
+    source_date_warning,
+    source_span,
+)
 from app.services.newsletter_prompt import ANALYSIS_RESPONSE_SCHEMA, build_prompt_messages
 
 
@@ -62,6 +66,7 @@ def candidate(text, value, day):
         ),
         ("행사 2026.9.10.(목)", "2026.9.10", "2026-09-10", "schedule", None),
         ("행사 2026.9.10.\n(금) 안내", "2026.9.10", "2026-09-10", "schedule", None),
+        ("행사 2026.11.6.(목)", "2026.11.6", "2026-11-06", "schedule", None),
     ],
 )
 def test_source_date_guards(text, value, day, kind, expected):
@@ -155,6 +160,31 @@ def test_weekday_conflict_downgrades_wrong_year_but_preserves_content():
     assert result.items[0].checklist_items
     assert result.meta["dateValidationWarnings"] == [
         {"itemIndex": 0, "code": "SOURCE_WEEKDAY_CONFLICT"}
+    ]
+
+
+def test_explicit_date_survives_weekday_typo_with_nonblocking_warning():
+    text = "창의과학대회 일시: 2026.11.6.(목)"
+    value = candidate(text, "2026.11.6", "2026-11-06")
+    assert explicit_date_weekday_warning(text, value) == "SOURCE_WEEKDAY_TYPO"
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-06",
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "source",
+            "originalText": "2026.11.6",
+            "normalizedDate": "2026-11-06",
+        },
+    )
+    result = StubOpenAINewsletterAdapter([{"output_text": json.dumps(raw)}]).analyze(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=[value])
+    )
+    assert result.items[0].date_status == "confirmed"
+    assert result.items[0].datetime == "2026-11-06"
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
     ]
 
 

@@ -9,7 +9,11 @@ from app.schemas import (
     NewsletterAnalysisRequest,
     NewsletterAnalysisResponse,
 )
-from app.services.newsletter_date_source import source_date_warning, source_span
+from app.services.newsletter_date_source import (
+    explicit_date_weekday_warning,
+    source_date_warning,
+    source_span,
+)
 
 DOCUMENT_ONLY_DATE = "DOCUMENT_ONLY_DATE"
 
@@ -76,6 +80,12 @@ def normalize_analysis_dates(
                         "원문의 날짜와 날짜 후보가 일치하는지 확인해 주세요."
                     )
                     warnings.append({"itemIndex": index, "code": warning})
+                elif valid:
+                    weekday_warning = explicit_date_weekday_warning(
+                        request.original_text, candidate
+                    )
+                    if weekday_warning:
+                        warnings.append({"itemIndex": index, "code": weekday_warning})
             if item.date_status == DateStatus.CONFIRMED:
                 for field, allowed_type, code in (
                     ("end_datetime", "schedule", "INVALID_END_DATETIME"),

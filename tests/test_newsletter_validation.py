@@ -426,7 +426,7 @@ def test_document_prompt_adds_principles_and_attachment_order():
     system, user = build_prompt_messages(request(), attached_documents=[_Attached()])
     assert "원본 문서 사용 원칙" in system["content"]
     assert "원본과 original_text의 내용이 다르면 원본을 따른다" in system["content"]
-    assert "요일이 날짜와 맞지 않음" in system["content"]
+    assert "요일 표기가 틀려도 날짜를 우선해 confirmed" in system["content"]
     assert "dateCandidates에 없는 날짜를 새로 만들거나 추론해서" not in system["content"]
     assert "첨부된 원본 문서가 사실 판단의 기준이다" in system["content"]
     assert "1. newsletter-page-1.pdf (application/pdf)" in user["content"]

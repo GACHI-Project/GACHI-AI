@@ -66,8 +66,27 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
     weekday = in_value_weekday
     if weekday is None and span:
         weekday = _WEEKDAY.match(text[span[1] : span[1] + 16])
-    if weekday and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]:
+    if (
+        weekday
+        and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]
+        and "year" not in parts
+    ):
         return "SOURCE_WEEKDAY_CONFLICT"
     if span and item_type == "deadline" and _RANGE_END.match(text[span[1] : span[1] + 70]):
         return "DEADLINE_RANGE_START"
+    return None
+
+
+def explicit_date_weekday_warning(text: str, candidate: DateCandidate) -> str | None:
+    """A typo in the weekday must not invalidate an explicit year-month-day date."""
+    value = candidate.original_text.strip()
+    match = _FULL_DATE.match(value)
+    if not match:
+        return None
+    span = source_span(text, candidate)
+    weekday = _WEEKDAY.fullmatch(value[match.end() :]) or (
+        _WEEKDAY.match(text[span[1] : span[1] + 16]) if span else None
+    )
+    if weekday and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]:
+        return "SOURCE_WEEKDAY_TYPO"
     return None
