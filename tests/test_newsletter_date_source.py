@@ -5,7 +5,12 @@ import pytest
 from test_openai_adapter import StubOpenAINewsletterAdapter, _valid_response
 
 from app.schemas import DateCandidate, NewsletterAnalysisRequest
-from app.services.newsletter_date_source import source_date_warning, source_span
+from app.services.newsletter_date_source import (
+    explicit_date_weekday_warning,
+    source_date_warning,
+    source_span,
+)
+from app.services.newsletter_extractor import _extract_candidate_backed_items, _extract_items
 from app.services.newsletter_prompt import ANALYSIS_RESPONSE_SCHEMA, build_prompt_messages
 
 
@@ -38,6 +43,13 @@ def candidate(text, value, day):
             "SOURCE_DATE_CONFLICT",
         ),
         ("신청 2025년 12월 17일(수) ~ 19일(금)", "19일", "2025-12-19", "deadline", None),
+        (
+            "신청 2025년 12월 17일(수) ~ 19일(목)",
+            "19일",
+            "2025-12-19",
+            "deadline",
+            "SOURCE_WEEKDAY_CONFLICT",
+        ),
         ("신청 9월 4일 ~ 9월 8일", "9월 4일", "2026-09-04", "deadline", "DEADLINE_RANGE_START"),
         ("운영 9월 4일 ~ 9월 8일", "9월 4일", "2026-09-04", "schedule", None),
         ("제출 9월 8일", "9월 8일", "2026-09-04", "deadline", "SOURCE_DATE_CONFLICT"),
@@ -62,10 +74,42 @@ def candidate(text, value, day):
         ),
         ("행사 2026.9.10.(목)", "2026.9.10", "2026-09-10", "schedule", None),
         ("행사 2026.9.10.\n(금) 안내", "2026.9.10", "2026-09-10", "schedule", None),
+        ("행사 2026.11.6.(목)", "2026.11.6", "2026-11-06", "schedule", None),
     ],
 )
 def test_source_date_guards(text, value, day, kind, expected):
     assert source_date_warning(text, candidate(text, value, day), kind) == expected
+
+
+def test_unresolved_source_candidate_is_preserved_without_inventing_year():
+    text = "상담은 5/10에 진행됩니다."
+    unresolved = candidate(text, "5/10", None)
+    request = NewsletterAnalysisRequest(originalText=text, dateCandidates=[unresolved])
+
+    assert request.date_candidates[0].original_text == "5/10"
+    assert request.date_candidates[0].normalized_date is None
+    assert "normalizedDate: null" in build_prompt_messages(request)[1]["content"]
+    assert source_date_warning(text, unresolved, "schedule") == "UNRESOLVED_DATE_CANDIDATE"
+    item = _extract_candidate_backed_items(text, request)[0]
+    assert item.date_status == "ambiguous"
+    assert item.datetime is None
+    assert item.selected_date_candidate is None
+
+
+def test_unresolved_candidates_in_same_evidence_keep_distinct_source_positions():
+    text = "상담 5/10, 체험학습 5/12"
+    first = candidate(text, "5/10", None)
+    second = candidate(text, "5/12", None)
+    second.candidate_id = "second"
+    duplicate = first.model_copy(update={"candidate_id": "duplicate"})
+    request = NewsletterAnalysisRequest(
+        originalText=text, dateCandidates=[first, second, duplicate]
+    )
+
+    items = _extract_items(request)
+
+    assert len(items) == 2
+    assert all(item.date_status == "ambiguous" for item in items)
 
 
 @pytest.mark.parametrize(
@@ -155,6 +199,31 @@ def test_weekday_conflict_downgrades_wrong_year_but_preserves_content():
     assert result.items[0].checklist_items
     assert result.meta["dateValidationWarnings"] == [
         {"itemIndex": 0, "code": "SOURCE_WEEKDAY_CONFLICT"}
+    ]
+
+
+def test_explicit_date_survives_weekday_typo_with_nonblocking_warning():
+    text = "창의과학대회 일시: 2026.11.6.(목)"
+    value = candidate(text, "2026.11.6", "2026-11-06")
+    assert explicit_date_weekday_warning(text, value) == "SOURCE_WEEKDAY_TYPO"
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-06",
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "source",
+            "originalText": "2026.11.6",
+            "normalizedDate": "2026-11-06",
+        },
+    )
+    result = StubOpenAINewsletterAdapter([{"output_text": json.dumps(raw)}]).analyze(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=[value])
+    )
+    assert result.items[0].date_status == "confirmed"
+    assert result.items[0].datetime == "2026-11-06"
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
     ]
 
 
