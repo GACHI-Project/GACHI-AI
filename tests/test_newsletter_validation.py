@@ -330,6 +330,7 @@ def test_auxiliary_explicit_weekday_typo_is_warned_without_clearing_date(
     raw["items"][0].update(
         type=item_type,
         datetime=primary,
+        evidenceText=text,
         selectedDateCandidate={
             "index": 0,
             "candidateId": "dc_1",
@@ -347,6 +348,48 @@ def test_auxiliary_explicit_weekday_typo_is_warned_without_clearing_date(
     assert result.meta["dateValidationWarnings"] == [
         {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
     ]
+
+
+def test_auxiliary_weekday_warning_ignores_another_item_with_same_date():
+    evidence = "운영 A 2026.11.5.(목) ~ 2026.11.6.(금)"
+    text = evidence + "\n행사 B 2026.11.6.(목)"
+    values = (
+        ("2026.11.5", "2026-11-05", text.index("2026.11.5")),
+        ("2026.11.6", "2026-11-06", text.index("2026.11.6")),
+        ("2026.11.6", "2026-11-06", text.rindex("2026.11.6")),
+    )
+    candidates = [
+        {
+            "candidateId": f"dc_{index + 1}",
+            "originalText": value,
+            "normalizedDate": normalized,
+            "startOffset": start,
+            "endOffset": start + len(value),
+        }
+        for index, (value, normalized, start) in enumerate(values)
+    ]
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-05",
+        endDatetime="2026-11-06",
+        evidenceText=evidence,
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": "2026.11.5",
+            "normalizedDate": "2026-11-05",
+        },
+    )
+
+    result = normalize_analysis_dates(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates),
+        NewsletterAnalysisResponse.model_validate(raw),
+    )
+
+    assert result.items[0].date_status == "confirmed"
+    assert result.items[0].end_datetime == "2026-11-06"
+    assert result.meta["dateValidationWarnings"] == []
 
 
 def test_auxiliary_candidate_with_wrong_source_date_is_cleared():

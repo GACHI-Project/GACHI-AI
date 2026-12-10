@@ -119,10 +119,17 @@ def normalize_analysis_dates(
                         setattr(item, field, None)
                         warnings.append({"itemIndex": index, "code": code})
                     elif auxiliary is not None:
+                        evidence_span = _source_evidence_span(
+                            request.original_text, item.evidence_text
+                        )
                         for candidate in request.date_candidates:
+                            candidate_span = source_span(request.original_text, candidate)
                             if (
                                 candidate.normalized_date != auxiliary.date()
-                                or source_span(request.original_text, candidate) is None
+                                or evidence_span is None
+                                or candidate_span is None
+                                or candidate_span[0] < evidence_span[0]
+                                or candidate_span[1] > evidence_span[1]
                                 or source_date_warning(request.original_text, candidate, "schedule")
                                 is not None
                                 or (
@@ -152,6 +159,14 @@ def normalize_analysis_dates(
         item.date_status == DateStatus.AMBIGUOUS for item in items
     )
     return response.model_copy(update={"items": items, "meta": meta})
+
+
+def _source_evidence_span(text: str, evidence: str | None) -> tuple[int, int] | None:
+    """Only a unique verbatim source excerpt can attribute a candidate to an item."""
+    if not evidence or text.count(evidence) != 1:
+        return None
+    start = text.index(evidence)
+    return start, start + len(evidence)
 
 
 def _date_part(value: str | None) -> date | None:
