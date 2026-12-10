@@ -58,6 +58,7 @@ def normalize_analysis_dates(
                 )
                 valid = (
                     candidate is not None
+                    and candidate.normalized_date is not None
                     and selected is not None
                     and selected.candidate_id == candidate.candidate_id
                     and selected.original_text == candidate.original_text

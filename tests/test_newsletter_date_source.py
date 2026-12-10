@@ -10,6 +10,7 @@ from app.services.newsletter_date_source import (
     source_date_warning,
     source_span,
 )
+from app.services.newsletter_extractor import _extract_candidate_backed_items
 from app.services.newsletter_prompt import ANALYSIS_RESPONSE_SCHEMA, build_prompt_messages
 
 
@@ -78,6 +79,21 @@ def candidate(text, value, day):
 )
 def test_source_date_guards(text, value, day, kind, expected):
     assert source_date_warning(text, candidate(text, value, day), kind) == expected
+
+
+def test_unresolved_source_candidate_is_preserved_without_inventing_year():
+    text = "상담은 5/10에 진행됩니다."
+    unresolved = candidate(text, "5/10", None)
+    request = NewsletterAnalysisRequest(originalText=text, dateCandidates=[unresolved])
+
+    assert request.date_candidates[0].original_text == "5/10"
+    assert request.date_candidates[0].normalized_date is None
+    assert "normalizedDate: null" in build_prompt_messages(request)[1]["content"]
+    assert source_date_warning(text, unresolved, "schedule") == "UNRESOLVED_DATE_CANDIDATE"
+    item = _extract_candidate_backed_items(text, request)[0]
+    assert item.date_status == "ambiguous"
+    assert item.datetime is None
+    assert item.selected_date_candidate is None
 
 
 @pytest.mark.parametrize(

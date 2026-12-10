@@ -333,6 +333,8 @@ def _build_system_prompt(language: str, *, has_documents: bool = False) -> str:
   같은 상대 정보로 특정 날짜를 만들지 않는다.
 - confirmed는 입력 후보의 index, candidateId, originalText, normalizedDate를 그대로
   선택하고 datetime의 날짜 부분도 normalizedDate와 같아야 한다.
+- normalizedDate=null인 후보는 원문 날짜와 위치만 확인된 상태다. 연도를 임의로 채우거나
+  confirmed 후보로 선택하지 않는다. 실제 일정과 연결되면 ambiguous로 보존한다.
 - 연도 없는 후보에 붙은 기준 연도를 무조건 신뢰하지 않는다. 문서 연도와 충돌하면
   날짜를 임의 수정하지 말고 ambiguous로 반환한다.
   같은 문서의 신청과 납부는 각각 연도를 검증한다. 신청만 ambiguous로 바꾼 뒤
@@ -671,11 +673,14 @@ def _format_candidates(request: NewsletterAnalysisRequest) -> str:
     for index, candidate in enumerate(request.date_candidates):
         span = source_span(request.original_text, candidate)
         context = request.original_text[max(0, span[0] - 100) : span[1] + 100] if span else None
+        normalized_date = (
+            candidate.normalized_date.isoformat() if candidate.normalized_date else "null"
+        )
         lines.append(
             f"- index: {index}, "
             f"candidateId: {candidate.candidate_id or 'null'}, "
             f"originalText: {candidate.original_text}, "
-            f"normalizedDate: {candidate.normalized_date.isoformat()}, "
+            f"normalizedDate: {normalized_date}, "
             f"startOffset: {candidate.start_offset}, "
             f"endOffset: {candidate.end_offset}, "
             f"extractionType: {candidate.extraction_type or 'null'}, "

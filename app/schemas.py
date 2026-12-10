@@ -22,7 +22,7 @@ class DateCandidate(BaseModel):
 
     candidate_id: str | None = Field(default=None, alias="candidateId")
     original_text: str = Field(alias="originalText")
-    normalized_date: date = Field(alias="normalizedDate")
+    normalized_date: date | None = Field(alias="normalizedDate")
     start_offset: int = Field(alias="startOffset", ge=0)
     end_offset: int = Field(alias="endOffset", ge=0)
     extraction_type: str | None = Field(default=None, alias="extractionType")

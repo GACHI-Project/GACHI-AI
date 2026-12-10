@@ -133,6 +133,23 @@ def _extract_candidate_backed_items(
         evidence = _evidence_window(text, candidate)
         item_type = _classify_item_type(evidence)
         title = _build_title(evidence, item_type)
+        if candidate.normalized_date is None:
+            items.append(
+                ExtractedItem(
+                    type=item_type,
+                    title=title,
+                    titleI18n=_fallback_i18n(title),
+                    selectedDateCandidate=None,
+                    dateStatus=DateStatus.AMBIGUOUS,
+                    datetime=None,
+                    timezone=request.timezone,
+                    evidenceText=evidence,
+                    confidence=_confidence_for(item_type),
+                    needsUserConfirmation=True,
+                    confirmationQuestion="원문의 날짜를 확인해 주세요.",
+                )
+            )
+            continue
         selected = SelectedDateCandidate(
             index=index,
             candidateId=candidate.candidate_id,

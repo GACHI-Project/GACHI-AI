@@ -41,6 +41,8 @@ def source_span(text: str, candidate: DateCandidate) -> tuple[int, int] | None:
 
 
 def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> str | None:
+    if candidate.normalized_date is None:
+        return "UNRESOLVED_DATE_CANDIDATE"
     value = candidate.original_text.strip()
     match = _FULL_DATE.match(value) or _MONTH_DAY.match(value) or _DAY.match(value)
     if not match:
@@ -80,6 +82,8 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
 
 def explicit_date_weekday_warning(text: str, candidate: DateCandidate) -> str | None:
     """A typo in the weekday must not invalidate an explicit year-month-day date."""
+    if candidate.normalized_date is None:
+        return None
     value = candidate.original_text.strip()
     match = _FULL_DATE.match(value)
     if not match:
