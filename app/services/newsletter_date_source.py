@@ -41,6 +41,8 @@ def source_span(text: str, candidate: DateCandidate) -> tuple[int, int] | None:
 
 
 def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> str | None:
+    if candidate.normalized_date is None:
+        return "UNRESOLVED_DATE_CANDIDATE"
     value = candidate.original_text.strip()
     match = _FULL_DATE.match(value) or _MONTH_DAY.match(value) or _DAY.match(value)
     if not match:
@@ -50,8 +52,9 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
     if suffix and not in_value_weekday:
         return None
     parts = {key: int(value) for key, value in match.groupdict().items() if value}
+    has_explicit_year = "year" in parts
     span = source_span(text, candidate)
-    if span and "year" not in parts:
+    if span and not has_explicit_year:
         prefix = text[max(0, span[0] - 80) : span[0]]
         anchors = list(_FULL_DATE.finditer(prefix))
         if anchors and _RANGE_GAP.fullmatch(prefix[anchors[-1].end() :]):
@@ -66,8 +69,29 @@ def source_date_warning(text: str, candidate: DateCandidate, item_type: str) -> 
     weekday = in_value_weekday
     if weekday is None and span:
         weekday = _WEEKDAY.match(text[span[1] : span[1] + 16])
-    if weekday and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]:
+    if (
+        weekday
+        and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]
+        and not has_explicit_year
+    ):
         return "SOURCE_WEEKDAY_CONFLICT"
     if span and item_type == "deadline" and _RANGE_END.match(text[span[1] : span[1] + 70]):
         return "DEADLINE_RANGE_START"
+    return None
+
+
+def explicit_date_weekday_warning(text: str, candidate: DateCandidate) -> str | None:
+    """A typo in the weekday must not invalidate an explicit year-month-day date."""
+    if candidate.normalized_date is None:
+        return None
+    value = candidate.original_text.strip()
+    match = _FULL_DATE.match(value)
+    if not match:
+        return None
+    span = source_span(text, candidate)
+    weekday = _WEEKDAY.fullmatch(value[match.end() :]) or (
+        _WEEKDAY.match(text[span[1] : span[1] + 16]) if span else None
+    )
+    if weekday and candidate.normalized_date.weekday() != _WEEKDAY_INDEX[weekday[1]]:
+        return "SOURCE_WEEKDAY_TYPO"
     return None

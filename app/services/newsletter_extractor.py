@@ -107,7 +107,7 @@ def _extract_items(
 ) -> list[ExtractedItem]:
     text = request.original_text or ""
     items = _extract_candidate_backed_items(text, request)
-    items = _dedupe_items(items)
+    items = _dedupe_items(items, request.date_candidates)
     _attach_checklist_items(text, request, items)
     return items
 
@@ -133,6 +133,23 @@ def _extract_candidate_backed_items(
         evidence = _evidence_window(text, candidate)
         item_type = _classify_item_type(evidence)
         title = _build_title(evidence, item_type)
+        if candidate.normalized_date is None:
+            items.append(
+                ExtractedItem(
+                    type=item_type,
+                    title=title,
+                    titleI18n=_fallback_i18n(title),
+                    selectedDateCandidate=None,
+                    dateStatus=DateStatus.AMBIGUOUS,
+                    datetime=None,
+                    timezone=request.timezone,
+                    evidenceText=evidence,
+                    confidence=_confidence_for(item_type),
+                    needsUserConfirmation=True,
+                    confirmationQuestion="원문의 날짜를 확인해 주세요.",
+                )
+            )
+            continue
         selected = SelectedDateCandidate(
             index=index,
             candidateId=candidate.candidate_id,
@@ -294,11 +311,15 @@ def _confidence_for(item_type: ExtractedItemType) -> float:
     return 0.62
 
 
-def _dedupe_items(items: list[ExtractedItem]) -> list[ExtractedItem]:
+def _dedupe_items(
+    items: list[ExtractedItem], candidates: list[DateCandidate]
+) -> list[ExtractedItem]:
     seen = set()
     result = []
-    for item in items:
+    for item, candidate in zip(items, candidates, strict=True):
         key = (item.type, item.datetime, item.evidence_text)
+        if item.date_status == DateStatus.AMBIGUOUS:
+            key += (candidate.start_offset, candidate.end_offset)
         if key in seen:
             continue
         seen.add(key)

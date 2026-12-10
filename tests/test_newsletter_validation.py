@@ -287,6 +287,152 @@ def test_deadline_period_start_is_preserved_without_creating_second_item():
     assert result.items[0].end_datetime is None
 
 
+@pytest.mark.parametrize(
+    "item_type,text,primary,auxiliary_field,auxiliary_date",
+    [
+        (
+            "schedule",
+            "운영 2026.11.5.(목) ~ 2026.11.6.(목)",
+            "2026-11-05",
+            "endDatetime",
+            "2026-11-06",
+        ),
+        (
+            "deadline",
+            "접수 시작 2026.11.6.(목), 마감 2026.11.7.(토)",
+            "2026-11-07",
+            "periodStartDatetime",
+            "2026-11-06",
+        ),
+    ],
+)
+def test_auxiliary_explicit_weekday_typo_is_warned_without_clearing_date(
+    item_type, text, primary, auxiliary_field, auxiliary_date
+):
+    primary_text = "2026.11.5" if item_type == "schedule" else "2026.11.7"
+    auxiliary_text = "2026.11.6"
+    candidates = []
+    for index, (value, normalized) in enumerate(
+        ((primary_text, primary), (auxiliary_text, auxiliary_date))
+    ):
+        start = text.index(value)
+        candidates.append(
+            {
+                "candidateId": f"dc_{index + 1}",
+                "originalText": value,
+                "normalizedDate": normalized,
+                "startOffset": start,
+                "endOffset": start + len(value),
+            }
+        )
+    req = NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates)
+    raw = _valid_response()
+    raw["items"][0].update(
+        type=item_type,
+        datetime=primary,
+        evidenceText=text,
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": primary_text,
+            "normalizedDate": primary,
+        },
+        **{auxiliary_field: auxiliary_date},
+    )
+
+    result = normalize_analysis_dates(req, NewsletterAnalysisResponse.model_validate(raw))
+
+    assert result.items[0].date_status == "confirmed"
+    attribute = "end_datetime" if auxiliary_field == "endDatetime" else "period_start_datetime"
+    assert getattr(result.items[0], attribute) == auxiliary_date
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
+    ]
+
+
+def test_auxiliary_weekday_warning_ignores_another_item_with_same_date():
+    evidence = "운영 A 2026.11.5.(목) ~ 2026.11.6.(금)"
+    text = evidence + "\n행사 B 2026.11.6.(목)"
+    values = (
+        ("2026.11.5", "2026-11-05", text.index("2026.11.5")),
+        ("2026.11.6", "2026-11-06", text.index("2026.11.6")),
+        ("2026.11.6", "2026-11-06", text.rindex("2026.11.6")),
+    )
+    candidates = [
+        {
+            "candidateId": f"dc_{index + 1}",
+            "originalText": value,
+            "normalizedDate": normalized,
+            "startOffset": start,
+            "endOffset": start + len(value),
+        }
+        for index, (value, normalized, start) in enumerate(values)
+    ]
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-05",
+        endDatetime="2026-11-06",
+        evidenceText=evidence,
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": "2026.11.5",
+            "normalizedDate": "2026-11-05",
+        },
+    )
+
+    result = normalize_analysis_dates(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates),
+        NewsletterAnalysisResponse.model_validate(raw),
+    )
+
+    assert result.items[0].date_status == "confirmed"
+    assert result.items[0].end_datetime == "2026-11-06"
+    assert result.meta["dateValidationWarnings"] == []
+
+
+def test_auxiliary_weekday_warning_matches_source_line_breaks_in_evidence():
+    text = "운영\n2026.11.5.(목) ~ 2026.11.6.(목)"
+    candidates = []
+    for index, (value, normalized) in enumerate(
+        (("2026.11.5", "2026-11-05"), ("2026.11.6", "2026-11-06"))
+    ):
+        start = text.index(value)
+        candidates.append(
+            {
+                "candidateId": f"dc_{index + 1}",
+                "originalText": value,
+                "normalizedDate": normalized,
+                "startOffset": start,
+                "endOffset": start + len(value),
+            }
+        )
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-05",
+        endDatetime="2026-11-06",
+        evidenceText=text.replace("\n", " "),
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": "2026.11.5",
+            "normalizedDate": "2026-11-05",
+        },
+    )
+
+    result = normalize_analysis_dates(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates),
+        NewsletterAnalysisResponse.model_validate(raw),
+    )
+
+    assert result.items[0].date_status == "confirmed"
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
+    ]
+
+
 def test_auxiliary_candidate_with_wrong_source_date_is_cleared():
     candidate = (
         request()
@@ -426,7 +572,7 @@ def test_document_prompt_adds_principles_and_attachment_order():
     system, user = build_prompt_messages(request(), attached_documents=[_Attached()])
     assert "원본 문서 사용 원칙" in system["content"]
     assert "원본과 original_text의 내용이 다르면 원본을 따른다" in system["content"]
-    assert "요일이 날짜와 맞지 않음" in system["content"]
+    assert "요일 표기가 틀려도 날짜를 우선해 confirmed" in system["content"]
     assert "dateCandidates에 없는 날짜를 새로 만들거나 추론해서" not in system["content"]
     assert "첨부된 원본 문서가 사실 판단의 기준이다" in system["content"]
     assert "1. newsletter-page-1.pdf (application/pdf)" in user["content"]

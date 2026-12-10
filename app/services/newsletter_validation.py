@@ -9,7 +9,11 @@ from app.schemas import (
     NewsletterAnalysisRequest,
     NewsletterAnalysisResponse,
 )
-from app.services.newsletter_date_source import source_date_warning, source_span
+from app.services.newsletter_date_source import (
+    explicit_date_weekday_warning,
+    source_date_warning,
+    source_span,
+)
 
 DOCUMENT_ONLY_DATE = "DOCUMENT_ONLY_DATE"
 
@@ -54,6 +58,7 @@ def normalize_analysis_dates(
                 )
                 valid = (
                     candidate is not None
+                    and candidate.normalized_date is not None
                     and selected is not None
                     and selected.candidate_id == candidate.candidate_id
                     and selected.original_text == candidate.original_text
@@ -76,6 +81,12 @@ def normalize_analysis_dates(
                         "원문의 날짜와 날짜 후보가 일치하는지 확인해 주세요."
                     )
                     warnings.append({"itemIndex": index, "code": warning})
+                elif valid:
+                    weekday_warning = explicit_date_weekday_warning(
+                        request.original_text, candidate
+                    )
+                    if weekday_warning:
+                        warnings.append({"itemIndex": index, "code": weekday_warning})
             if item.date_status == DateStatus.CONFIRMED:
                 for field, allowed_type, code in (
                     ("end_datetime", "schedule", "INVALID_END_DATETIME"),
@@ -108,6 +119,38 @@ def normalize_analysis_dates(
                     if item.type != allowed_type or not supported_date or not ordered:
                         setattr(item, field, None)
                         warnings.append({"itemIndex": index, "code": code})
+                    elif auxiliary is not None:
+                        evidence_span = _source_evidence_span(
+                            request.original_text, item.evidence_text
+                        )
+                        for candidate in request.date_candidates:
+                            candidate_span = source_span(request.original_text, candidate)
+                            if (
+                                candidate.normalized_date != auxiliary.date()
+                                or evidence_span is None
+                                or candidate_span is None
+                                or candidate_span[0] < evidence_span[0]
+                                or candidate_span[1] > evidence_span[1]
+                                or source_date_warning(request.original_text, candidate, "schedule")
+                                is not None
+                                or (
+                                    not documents_attached
+                                    and len(value) != 10
+                                    and not _source_supports_time(
+                                        request.original_text,
+                                        request.date_candidates,
+                                        candidate,
+                                        auxiliary,
+                                    )
+                                )
+                            ):
+                                continue
+                            weekday_warning = explicit_date_weekday_warning(
+                                request.original_text, candidate
+                            )
+                            warning_entry = {"itemIndex": index, "code": weekday_warning}
+                            if weekday_warning and warning_entry not in warnings:
+                                warnings.append(warning_entry)
         items.append(item)
 
     meta = dict(response.meta)
@@ -117,6 +160,17 @@ def normalize_analysis_dates(
         item.date_status == DateStatus.AMBIGUOUS for item in items
     )
     return response.model_copy(update={"items": items, "meta": meta})
+
+
+def _source_evidence_span(text: str, evidence: str | None) -> tuple[int, int] | None:
+    """Attribute evidence only when its whitespace-normalized source match is unique."""
+    if not evidence or not evidence.strip():
+        return None
+    pattern = r"\s+".join(re.escape(part) for part in evidence.split())
+    matches = list(re.finditer(pattern, text))
+    if len(matches) != 1:
+        return None
+    return matches[0].span()
 
 
 def _date_part(value: str | None) -> date | None:
