@@ -107,7 +107,7 @@ def _extract_items(
 ) -> list[ExtractedItem]:
     text = request.original_text or ""
     items = _extract_candidate_backed_items(text, request)
-    items = _dedupe_items(items)
+    items = _dedupe_items(items, request.date_candidates)
     _attach_checklist_items(text, request, items)
     return items
 
@@ -311,11 +311,15 @@ def _confidence_for(item_type: ExtractedItemType) -> float:
     return 0.62
 
 
-def _dedupe_items(items: list[ExtractedItem]) -> list[ExtractedItem]:
+def _dedupe_items(
+    items: list[ExtractedItem], candidates: list[DateCandidate]
+) -> list[ExtractedItem]:
     seen = set()
     result = []
-    for item in items:
+    for item, candidate in zip(items, candidates, strict=True):
         key = (item.type, item.datetime, item.evidence_text)
+        if item.date_status == DateStatus.AMBIGUOUS:
+            key += (candidate.start_offset, candidate.end_offset)
         if key in seen:
             continue
         seen.add(key)

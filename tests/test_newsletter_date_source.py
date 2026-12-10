@@ -10,7 +10,7 @@ from app.services.newsletter_date_source import (
     source_date_warning,
     source_span,
 )
-from app.services.newsletter_extractor import _extract_candidate_backed_items
+from app.services.newsletter_extractor import _extract_candidate_backed_items, _extract_items
 from app.services.newsletter_prompt import ANALYSIS_RESPONSE_SCHEMA, build_prompt_messages
 
 
@@ -94,6 +94,22 @@ def test_unresolved_source_candidate_is_preserved_without_inventing_year():
     assert item.date_status == "ambiguous"
     assert item.datetime is None
     assert item.selected_date_candidate is None
+
+
+def test_unresolved_candidates_in_same_evidence_keep_distinct_source_positions():
+    text = "상담 5/10, 체험학습 5/12"
+    first = candidate(text, "5/10", None)
+    second = candidate(text, "5/12", None)
+    second.candidate_id = "second"
+    duplicate = first.model_copy(update={"candidate_id": "duplicate"})
+    request = NewsletterAnalysisRequest(
+        originalText=text, dateCandidates=[first, second, duplicate]
+    )
+
+    items = _extract_items(request)
+
+    assert len(items) == 2
+    assert all(item.date_status == "ambiguous" for item in items)
 
 
 @pytest.mark.parametrize(

@@ -163,11 +163,14 @@ def normalize_analysis_dates(
 
 
 def _source_evidence_span(text: str, evidence: str | None) -> tuple[int, int] | None:
-    """Only a unique verbatim source excerpt can attribute a candidate to an item."""
-    if not evidence or text.count(evidence) != 1:
+    """Attribute evidence only when its whitespace-normalized source match is unique."""
+    if not evidence or not evidence.strip():
         return None
-    start = text.index(evidence)
-    return start, start + len(evidence)
+    pattern = r"\s+".join(re.escape(part) for part in evidence.split())
+    matches = list(re.finditer(pattern, text))
+    if len(matches) != 1:
+        return None
+    return matches[0].span()
 
 
 def _date_part(value: str | None) -> date | None:

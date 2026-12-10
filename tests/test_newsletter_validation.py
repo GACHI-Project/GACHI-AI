@@ -392,6 +392,47 @@ def test_auxiliary_weekday_warning_ignores_another_item_with_same_date():
     assert result.meta["dateValidationWarnings"] == []
 
 
+def test_auxiliary_weekday_warning_matches_source_line_breaks_in_evidence():
+    text = "운영\n2026.11.5.(목) ~ 2026.11.6.(목)"
+    candidates = []
+    for index, (value, normalized) in enumerate(
+        (("2026.11.5", "2026-11-05"), ("2026.11.6", "2026-11-06"))
+    ):
+        start = text.index(value)
+        candidates.append(
+            {
+                "candidateId": f"dc_{index + 1}",
+                "originalText": value,
+                "normalizedDate": normalized,
+                "startOffset": start,
+                "endOffset": start + len(value),
+            }
+        )
+    raw = _valid_response()
+    raw["items"][0].update(
+        type="schedule",
+        datetime="2026-11-05",
+        endDatetime="2026-11-06",
+        evidenceText=text.replace("\n", " "),
+        selectedDateCandidate={
+            "index": 0,
+            "candidateId": "dc_1",
+            "originalText": "2026.11.5",
+            "normalizedDate": "2026-11-05",
+        },
+    )
+
+    result = normalize_analysis_dates(
+        NewsletterAnalysisRequest(originalText=text, dateCandidates=candidates),
+        NewsletterAnalysisResponse.model_validate(raw),
+    )
+
+    assert result.items[0].date_status == "confirmed"
+    assert result.meta["dateValidationWarnings"] == [
+        {"itemIndex": 0, "code": "SOURCE_WEEKDAY_TYPO"}
+    ]
+
+
 def test_auxiliary_candidate_with_wrong_source_date_is_cleared():
     candidate = (
         request()
